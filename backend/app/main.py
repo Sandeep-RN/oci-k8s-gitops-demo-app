@@ -367,8 +367,9 @@ def create_production_app() -> FastAPI:
         pool.close()
         stop_metrics()
 
-    # Pod-local readiness: the pool is open. It closes during shutdown, which
-    # takes the pod out of the Service before it stops serving.
+    # Pod-local readiness: the pool is open. Readiness does not protect shutdown:
+    # on SIGTERM uvicorn stops accepting first and closes the pool afterwards. The
+    # Deployment's preStop sleep covers that moment (demo #279).
     # The global registry also carries process metrics (memory, CPU, open fds).
     return create_app(
         readiness_checks=[lambda: not pool.closed],

@@ -1,4 +1,4 @@
-# Multi-arch image (amd64 + arm64, ADR 0015): a slim base keeps both small and
+# Multi-arch image (amd64 + arm64; the node is arm64, ADR 0001): a slim base keeps both small and
 # there are no compiled wheels to cross-build.
 FROM python:3.15-slim AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
@@ -33,6 +33,10 @@ USER 10001
 # UVICORN_LOG_LEVEL, ...), so `docker run -e UVICORN_PORT=8080` changes the
 # port. A command-line flag would override the variable, so none is passed.
 ENV UVICORN_HOST=0.0.0.0 UVICORN_PORT=8000
+# On SIGTERM uvicorn finishes the requests in flight; without a limit one client
+# that never completes its request holds the process until it is killed. This
+# plus the Deployment's preStop sleep must stay under its grace period (demo #279).
+ENV UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN=15
 
 # 8000: the app (default). 9000: Prometheus metrics, kept off the public Service.
 EXPOSE 8000 9000
