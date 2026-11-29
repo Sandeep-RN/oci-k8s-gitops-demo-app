@@ -207,6 +207,13 @@ jobs:
           [ "$up" = true ] || fail "/healthz did not answer on port 8080 within 30 s"
           curl -fsS http://127.0.0.1:8080/ | grep -q '<h1>' || fail "/ did not serve the landing page"
           echo "landing page served"
+          # As PID 1 in the image, SIGTERM must end the app cleanly, not wait for
+          # the SIGKILL that docker (and Kubernetes) sends later (demo #279).
+          docker stop -t 20 smoke >/dev/null
+          code="$(docker inspect -f '{{.State.ExitCode}}' smoke)"
+          [ "$code" = 0 ] || fail "exit code ${code} after SIGTERM"
+          docker logs smoke 2>&1 | grep -q 'Application shutdown complete' || fail "shutdown did not complete"
+          echo "clean shutdown on SIGTERM"
 
       - name: Log in to GHCR
         if: github.event_name == 'push'
@@ -216,7 +223,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Multi-arch (ADR 0015). Both platforms were built above, so this reuses
+      # Multi-arch. Both platforms were built above, so this reuses
       # those layers from the same builder. On main it pushes the immutable SHA
       # tag; on PRs it only assembles the multi-arch build.
       - name: Build multi-arch image (push on main only)
