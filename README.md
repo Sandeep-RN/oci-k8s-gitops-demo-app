@@ -142,10 +142,10 @@ frontend/               Empty placeholder; the landing page is served by the bac
 
 ## CI (ADR 0009)
 
-On every PR: lint (ruff), test, a Trivy scan and a multi-arch (amd64 and arm64)
-build without pushing. arm64 is what runs today on the A1 node (ADR 0001,
-0002, 0022); amd64 ran on the OKE target (ADR 0015). `test` is a required
-check on `main`. A separate `gitleaks` workflow scans the full git history on
+On every PR: lint (ruff), test, a Trivy scan of each platform and a multi-arch
+(amd64 and arm64) build without pushing. arm64 is what runs today on the A1 node (ADR 0001,
+0002, 0022); amd64 ran on the OKE target (ADR 0015). `test` and
+`gitleaks` are required checks on `main`. A separate `gitleaks` workflow scans the full git history on
 every PR and push. On `main` it also:
 
 1. pushes the image to GHCR, tagged with the git commit SHA (one tag per
