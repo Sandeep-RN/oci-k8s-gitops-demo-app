@@ -150,21 +150,42 @@ jobs:
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # Build one local amd64 image and scan it BEFORE anything is pushed, so a
+      # Build each platform locally and scan it BEFORE anything is pushed, so a
       # vulnerable image never reaches the registry (and so never gets deployed).
-      - name: Build image for scanning
+      # The node runs arm64; scanning only amd64 would miss an arm64-only
+      # package (demo #277). A loaded image holds one platform, hence two builds.
+      # A platform added to the final build needs a build and a scan here too:
+      # the last step fails if the pushed platforms differ from these two.
+      - name: Build amd64 image for scanning
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: backend
+          platforms: linux/amd64
           load: true
-          tags: scan:${{ github.sha }}
+          tags: scan:${{ github.sha }}-amd64
           cache-from: type=gha
-          cache-to: type=gha,mode=max
 
-      - name: Trivy scan
+      - name: Build arm64 image for scanning
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          platforms: linux/arm64
+          load: true
+          tags: scan:${{ github.sha }}-arm64
+          cache-from: type=gha
+
+      - name: Trivy scan (amd64)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: scan:${{ github.sha }}
+          image-ref: scan:${{ github.sha }}-amd64
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true # fail only on vulnerabilities that have a fix
+          exit-code: "1"
+
+      - name: Trivy scan (arm64)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan:${{ github.sha }}-arm64
           severity: HIGH,CRITICAL
           ignore-unfixed: true # fail only on vulnerabilities that have a fix
           exit-code: "1"
@@ -175,7 +196,7 @@ jobs:
       # which the unit tests (run from the source tree) cannot.
       - name: Container smoke test
         run: |
-          docker run -d --name smoke -e UVICORN_PORT=8080 -p 127.0.0.1:8080:8080 "scan:${GITHUB_SHA}"
+          docker run -d --name smoke -e UVICORN_PORT=8080 -p 127.0.0.1:8080:8080 "scan:${GITHUB_SHA}-amd64"
           trap 'docker rm -f smoke >/dev/null' EXIT
           fail() { echo "::error::$1"; docker logs smoke; exit 1; }
           up=false
@@ -195,8 +216,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Multi-arch (ADR 0015). On PRs it builds both platforms without pushing,
-      # proving the arm64 build works. On main it pushes the immutable SHA tag.
+      # Multi-arch (ADR 0015). Both platforms were built above, so this reuses
+      # those layers from the same builder. On main it pushes the immutable SHA
+      # tag; on PRs it only assembles the multi-arch build.
       - name: Build multi-arch image (push on main only)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -206,6 +228,24 @@ jobs:
           tags: ${{ env.IMAGE }}:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # Proof that what was pushed is what was scanned: for each platform the
+      # layer digests must match. A rebuild between scan and push (for example a
+      # lost cache and a newer base image) fails the job here, so bump-gitops
+      # never runs and the unscanned image is never deployed.
+      - name: Check the pushed image is the scanned one
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          pushed="$(docker buildx imagetools inspect "${IMAGE}:${GITHUB_SHA}" --format '{{ json .Image }}')"
+          platforms="$(jq -r 'keys | join(" ")' <<<"$pushed")"
+          [ "$platforms" = "linux/amd64 linux/arm64" ] || { echo "::error::pushed platforms are '${platforms}'"; exit 1; }
+          for arch in amd64 arm64; do
+            want="$(docker image inspect "scan:${GITHUB_SHA}-${arch}" --format '{{json .RootFS.Layers}}' | jq -c .)"
+            got="$(jq -c --arg p "linux/${arch}" '.[$p].rootfs.diff_ids' <<<"$pushed")"
+            [ "$want" = "$got" ] || { echo "::error::${arch}: pushed layers differ from the scanned image"; echo "scanned ${want}"; echo "pushed  ${got}"; exit 1; }
+            echo "${arch}: $(jq length <<<"$got") layers match the scanned image"
+          done
 
   # ADR 0009: open a PR in the gitops repo that sets the new image tag, with
   # auto-merge on. It merges only after the gitops repo's required `validate`
