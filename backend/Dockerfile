@@ -12,7 +12,13 @@ WORKDIR /srv
 # (CVE-2026-124851, HIGH, fixed in 1.5.7+dfsg-1+deb13u1) without this. The same
 # test showed the earlier zlib1g upgrade (demo #112, #187) is no longer needed:
 # the base now ships that fix and the scan passes without it.
-RUN apt-get update     && apt-get install -y --no-install-recommends --only-upgrade libzstd1     && rm -rf /var/lib/apt/lists/*
+# 2026-12-08, same base (Debian 13): the scan also fails on libssl3t64 and openssl
+# (CVE-2026-107494 and CVE-2026-124709, OpenSSL QUIC denial of service, HIGH; installed
+# 3.5.9-1~deb13u1, fixed in 3.5.10-1~deb13u1). No version is pinned: --only-upgrade
+# takes whatever the Debian security archive has and is a no-op once the base image
+# already carries it. Remove openssl and libssl3t64 from this line (demo #306) when
+# the base image catches up; the next scan failure will name the next package.
+RUN apt-get update     && apt-get install -y --no-install-recommends --only-upgrade libzstd1 openssl libssl3t64     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
 # pip is removed in the SAME layer as the install, so no layer keeps it. The
