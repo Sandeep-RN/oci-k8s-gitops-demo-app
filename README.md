@@ -5,14 +5,14 @@ shortener** with a FastAPI backend and PostgreSQL storage. The backend also
 serves a static landing page (`backend/app/static/index.html`, wired in
 `backend/app/landing.py`); there is no separate frontend.
 
-> **Status (2026-11-13):** backend API on PostgreSQL with full CI and the
+> **Status (2026-12-10):** backend API on PostgreSQL with full CI and the
 > GitOps tag bump, live at [demo.sandeeprn.in](https://demo.sandeeprn.in/) on
-> a single-node k3s cluster (one Always Free Ampere A1 VM on Oracle Cloud).
-> HTTPS; `/` is a landing page, `/api/docs` the API page; creating a link needs a
-> token, see below. The OKE target served the site until 2026-11-12. It still
-> exists with no public way in; its teardown is issue
-> [#13](https://github.com/Sandeep-RN/oci-k8s-gitops-demo/issues/13) (due
-> 2026-11-15). For the whole picture, see the
+> a single-node k3s cluster (one Always Free Ampere A1 VM on Oracle Cloud),
+> deployed by ArgoCD from the gitops repo. HTTPS; `/` is a landing page,
+> `/api/docs` the API page; creating a link needs a token, see below. The OKE
+> target served the site until 2026-11-12 and was torn down on 2026-11-15
+> (issue [#13](https://github.com/Sandeep-RN/oci-k8s-gitops-demo/issues/13)).
+> For the whole picture, see the
 > [demo repo](https://github.com/Sandeep-RN/oci-k8s-gitops-demo).
 
 ## API
@@ -22,8 +22,9 @@ serves a static landing page (`backend/app/static/index.html`, wired in
 | `POST /api/links` `{"url": "https://..."}` with `Authorization: Bearer <token>` | `201 {code, url, created_at}`; `401` with `WWW-Authenticate: Bearer` if the token is missing or unknown; `422` unless the URL is http(s) and at most 2048 characters |
 | `GET /` | The landing page: static HTML with one inline script (the live status strip), nothing loaded from elsewhere (a strict `Content-Security-Policy` allows exactly that script's hash and same-origin fetches), `Cache-Control: public, max-age=300`. Not part of the redirect SLO: its metric route is `/` |
 | `GET /api/status` | Live platform data (below): `200` with rounded aggregates and `Cache-Control: public, max-age=15`, `200 {"available": false}` with `Cache-Control: no-store` until a first refresh succeeds (never a 5xx: public clients would trip the server-error alert), `404` when the feature is off. Takes no parameters |
-| `GET /status` | History charts (below), only when `STATUS_HISTORY=on`; otherwise `404`. A server-rendered HTML page with inline SVG and no script at all (`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`). `200` with `Cache-Control: public, max-age=60`, or `200` "charts are warming up" with `no-store` until a first refresh succeeds (never a 5xx). Takes no parameters |
-| `GET /{code}` | `302` to the stored URL with `Cache-Control: no-store`, or `404`. No token needed |
+| `GET /api/docs` | The API documentation: a Swagger UI page (dark theme under `prefers-color-scheme: dark`), always registered, not behind a setting. Swagger UI loads its script and CSS from a CDN, so this page has no `Content-Security-Policy`. `GET` only |
+| `GET /status` (also `HEAD`) | History charts (below), only when `STATUS_HISTORY=on`; otherwise `404`. A server-rendered HTML page with inline SVG and no script at all (`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`). `200` with `Cache-Control: public, max-age=60`, or `200` "charts are warming up" with `no-store` until a first refresh succeeds (never a 5xx). Takes no parameters |
+| `GET /{code}` (also `HEAD`) | `302` to the stored URL with `Cache-Control: no-store`, or `404`. No token needed |
 | `GET /api/links/{code}` | `200 {code, url, created_at}`, or `404`. No token needed |
 | `GET /healthz` | Liveness: `200` whenever the process runs. Never checks the database |
 | `GET /readyz` | Readiness: `200` once this pod can serve (its connection pool is open). Deliberately does **not** check Postgres (ADR 0016) |
