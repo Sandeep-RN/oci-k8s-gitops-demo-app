@@ -18,6 +18,11 @@ WORKDIR /srv
 # takes whatever the Debian security archive has and is a no-op once the base image
 # already carries it. Remove openssl and libssl3t64 from this line (demo #306) when
 # the base image catches up; the next scan failure will name the next package.
+# 2026-12-10, glibc (libc6, libc-bin, CVE-2026-136270, HIGH, fixed in 2.41-12+deb13u6):
+# NOT named here on purpose. python:3.15-slim already ships 2.41-12+deb13u6 on amd64
+# and arm64 (checked with dpkg-query), so a fresh build passes the scan without it. The
+# image deployed on 2026-12-08 still had 2.41-12+deb13u5, so it needed a rebuild, not a
+# package line (demo #320). Name libc6 and libc-bin here only if a scan fails on them.
 RUN apt-get update     && apt-get install -y --no-install-recommends --only-upgrade libzstd1 openssl libssl3t64     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
